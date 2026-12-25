@@ -2,9 +2,16 @@
 
 import argparse
 from pathlib import Path
+import sys
 
 from report import deduplicate_and_filter, format_report, load_allowlist
-from walker import scan_git_history, scan_staged_changes, scan_working_tree
+from walker import (
+    GitError,
+    is_git_repo,
+    scan_git_history,
+    scan_staged_changes,
+    scan_working_tree,
+)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -18,20 +25,35 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     repo_path = Path(args.path)
-    is_git_repo = (repo_path / ".git").exists()
+    if not repo_path.exists():
+        print(f"Error: Path does not exist: {repo_path}", file=sys.stderr)
+        return 2
 
-    if args.staged:
-        findings = scan_staged_changes(repo_path)
-    elif args.hook and is_git_repo:
-        staged = scan_staged_changes(repo_path)
-        findings = staged if staged else scan_working_tree(repo_path)
-    else:
-        findings = scan_working_tree(repo_path)
+    in_git_repo = is_git_repo(repo_path)
 
-    if args.history and is_git_repo:
-        findings.extend(scan_git_history(repo_path))
+    try:
+        allowlist = load_allowlist(args.allowlist)
 
-    allowlist = load_allowlist(args.allowlist)
+        if args.staged:
+            if not in_git_repo:
+                print(f"Error: '{repo_path}' is not a git repository.", file=sys.stderr)
+                return 2
+            findings = scan_staged_changes(repo_path)
+        elif args.hook and in_git_repo:
+            # Never fall back to scanning the entire working tree when staged diff is clean.
+            findings = scan_staged_changes(repo_path)
+        else:
+            findings = scan_working_tree(repo_path)
+
+        if args.history:
+            if not in_git_repo:
+                print(f"Error: '{repo_path}' is not a git repository.", file=sys.stderr)
+                return 2
+            findings.extend(scan_git_history(repo_path))
+    except (GitError, FileNotFoundError, OSError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 2
+
     items = deduplicate_and_filter(findings, allowlist)
     print(format_report(items, as_json=args.json))
 

@@ -12,7 +12,7 @@ def load_allowlist(path: str | Path | None) -> set[str]:
         return set()
     p = Path(path)
     if not p.exists():
-        return set()
+        raise FileNotFoundError(f"Allowlist file not found: {p}")
     return {
         line.strip()
         for line in p.read_text(encoding="utf-8").splitlines()
@@ -21,16 +21,25 @@ def load_allowlist(path: str | Path | None) -> set[str]:
 
 
 def deduplicate_and_filter(findings: list[Finding], allowlist: set[str]) -> list[dict]:
+    seen_occurrences: set[tuple[str, int, str | None, str]] = set()
     grouped: dict[str, dict] = {}
     for f in findings:
         if f.secret_hash in allowlist:
             continue
+        occurrence_key = (f.file, f.line_no, f.commit, f.secret_hash)
+        if occurrence_key in seen_occurrences:
+            continue
+        seen_occurrences.add(occurrence_key)
+
+        location = {"file": f.file, "line_no": f.line_no, "commit": f.commit}
         if f.secret_hash not in grouped:
             entry = asdict(f)
             entry["count"] = 1
+            entry["locations"] = [location]
             grouped[f.secret_hash] = entry
         else:
             grouped[f.secret_hash]["count"] += 1
+            grouped[f.secret_hash]["locations"].append(location)
     return list(grouped.values())
 
 

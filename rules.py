@@ -16,8 +16,13 @@ RULES: list[tuple[str, re.Pattern[str]]] = [
     (
         "Generic Secret Assignment",
         re.compile(
-            r"(?i)[A-Za-z0-9_]*(?:api_key|apikey|secret|token|password|passwd)[A-Za-z0-9_]*"
-            r"(?:\s*:\s*[A-Za-z0-9_\[\]| ]+)?\s*[:=]\s*['\"]([^\s'\"]{16,})['\"]"
+            r"(?i)\b[A-Za-z0-9_]*(?:api_key|apikey|secret|token|password|passwd)[A-Za-z0-9_]*"
+            r"(?:\s*:\s*[A-Za-z0-9_\[\]| ]+)?\s*[:=]\s*"
+            r"(?:"
+            r"(?P<quote>['\"])(?P<quoted>[^\s'\"]{16,})(?P=quote)"
+            r"|"
+            r"(?P<unquoted>[^\s'\"(),;\[\]{}]{16,})(?=[,;]?(\s|$))"
+            r")"
         ),
     ),
 ]
